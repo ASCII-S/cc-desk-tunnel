@@ -725,7 +725,7 @@
         ],
         "code1": {
           "label": "Linux、macOS 安装",
-          "text": "curl -fsSL https://github.com/sun168567/cc-desk-tunnel/releases/latest/download/install-ccdt.sh | sh"
+          "text": "curl -fsSL https://github.com/ASCII-S/cc-desk-tunnel/releases/latest/download/install-ccdt.sh | sh"
         },
         "code2": {
           "label": "放到后台运行",
