@@ -375,6 +375,8 @@ export class Tunnel {
   shells: DeviceShell[] = ['pwsh'];
   // Enabled local MCP servers last reported by the device over `mcp.offer`.
   mcps: McpServerSummary[] = [];
+  // Whether this carrier can forward ACP session MCP routes to the local hub.
+  sessionMcp = false;
   // Client-held background services last reported by the device over `bg.offer`.
   bg: BgServiceSummary[] = [];
   private secret = randomBytes(32).toString('base64url');
@@ -792,6 +794,9 @@ export class Door {
   // The device's enabled local MCP servers, as reported by the tunnel it uses.
   mcps(): McpServerSummary[] {
     return this.tunnel?.mcps ?? [];
+  }
+  get sessionMcp() {
+    return this.tunnel?.sessionMcp ?? false;
   }
   // Whether a command reaches the device now, rather than waiting for it to come back.
   get ready() {

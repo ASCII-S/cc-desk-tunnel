@@ -10,7 +10,11 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { WebSocket } from 'ws';
-import { PROTOCOL_VERSION, serverMessageSchema } from '@cc-desk-tunnel/protocol';
+import {
+  PREVIOUS_PROTOCOL_VERSION,
+  PROTOCOL_VERSION,
+  serverMessageSchema,
+} from '@cc-desk-tunnel/protocol';
 import type { Project, ServerMessage, Session, SessionEvent } from '@cc-desk-tunnel/protocol';
 import { readIdleCompaction } from '../src/idle-compaction.ts';
 import { quotas } from '../src/claude.ts';
@@ -768,6 +772,35 @@ test('a connection that never said which computer it is can look but not work', 
   assert.equal(messages[0]!.type, 'ready');
   const response = messages.find((message) => message.type === 'response');
   assert.ok(response?.type === 'response' && !response.ok && response.code === 'device_unknown');
+});
+
+test('the previous desktop protocol still signs in and exchanges session commands', async (t) => {
+  const f = await fixture(t);
+  const previous = new Client(f.url);
+  f.clients.push(previous);
+  const ready = await previous.open(token, PREVIOUS_PROTOCOL_VERSION);
+  assert.ok(ready.type === 'ready');
+  assert.equal(ready.protocolVersion, PREVIOUS_PROTOCOL_VERSION);
+  const sessionId = await f.create(previous);
+  const registration = {
+    type: 'session.mcp',
+    sessionId,
+    registrationId: randomUUID(),
+    servers: ['editor'],
+  };
+  const unsupported = await previous.request(registration);
+  assert.ok(unsupported.type === 'response' && !unsupported.ok);
+  assert.equal(unsupported.code, 'invalid_command');
+
+  const current = await f.connect({ id: randomUUID(), name: 'Editor' });
+  const accepted = await current.request(registration);
+  assert.ok(accepted.type === 'response' && accepted.ok);
+  assert.equal(accepted.sessionId, sessionId);
+  const created = await current.request({ type: 'server.session.create', title: 'Server session' });
+  assert.ok(created.type === 'response' && created.ok && created.sessionId);
+  const denied = await current.request({ ...registration, sessionId: created.sessionId });
+  assert.ok(denied.type === 'response' && !denied.ok);
+  assert.equal(denied.code, 'mcp_server_session');
 });
 
 test('busy sessions, invalid history cursor and stale approval are rejected without effects', async (t) => {

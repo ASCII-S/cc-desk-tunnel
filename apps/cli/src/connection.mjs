@@ -2,7 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { hostname } from 'node:os';
 import { WebSocket } from 'ws';
-import { PROTOCOL_VERSION } from '@cc-desk-tunnel/protocol';
+import {
+  PREVIOUS_PROTOCOL_VERSION,
+  PROTOCOL_HISTORY,
+  PROTOCOL_VERSION,
+} from '@cc-desk-tunnel/protocol';
 // The desktop client's connection: the same certificate checks, execution channel and SSH server for Claude's
 // commands. It relays a local WebSocket to the service, as it does for the desktop page.
 import { openProxyBridge } from '../../desktop/electron/proxy-bridge.mjs';
@@ -43,19 +47,24 @@ export class Service extends EventEmitter {
   // Without `tunnel` the connection opens no execution channel: commands reach this computer by another of its
   // connections, `ccdt online`'s, or this one is for no session at all. `forwards`, where given, are the user's
   // forwards the channel offers (see forward-rules.mjs).
-  static async connect({
-    url,
-    fingerprint,
-    token,
-    deviceId,
-    waits,
-    tunnel = true,
-    forwards,
-    mcp,
-    bg,
-    log = () => {},
-  }) {
+  static async connect(options) {
+    try {
+      return await Service.connectAt(options, PROTOCOL_VERSION);
+    } catch (error) {
+      if (
+        error.code !== 'version_mismatch' ||
+        PROTOCOL_HISTORY[error.service] !== PREVIOUS_PROTOCOL_VERSION
+      )
+        throw error;
+      return Service.connectAt(options, PREVIOUS_PROTOCOL_VERSION);
+    }
+  }
+  static async connectAt(
+    { url, fingerprint, token, deviceId, waits, tunnel = true, forwards, mcp, bg, log = () => {} },
+    protocolVersion,
+  ) {
     const service = new Service();
+    service.url = new URL(url).href;
     service.tunnel = tunnel;
     service.bridge = await openProxyBridge(
       { url, fingerprint, waits, tunnel },
@@ -70,8 +79,13 @@ export class Service extends EventEmitter {
       },
       () => service.end(true),
     );
-    await service.open(token, deviceId);
-    return service;
+    try {
+      await service.open(token, deviceId, protocolVersion);
+      return service;
+    } catch (error) {
+      await service.close();
+      throw error;
+    }
   }
   constructor() {
     super();
@@ -84,7 +98,7 @@ export class Service extends EventEmitter {
     this.closed = new Promise((resolve) => (this.resolveClosed = resolve));
   }
   // `token` may still be on its way (a promise): the connection is made meanwhile, and signed in once it is there.
-  open(token, deviceId) {
+  open(token, deviceId, protocolVersion = PROTOCOL_VERSION) {
     this.deviceId = deviceId;
     const socket = (this.socket = new WebSocket(this.bridge.url));
     const signed = Promise.resolve(token);
@@ -98,7 +112,7 @@ export class Service extends EventEmitter {
             socket.send(
               JSON.stringify({
                 type: 'auth',
-                protocolVersion: PROTOCOL_VERSION,
+                protocolVersion,
                 token: value,
                 deviceName: hostname(),
               }),
@@ -122,6 +136,8 @@ export class Service extends EventEmitter {
           for (const session of message.sessions) this.sessions.set(session.id, session);
           this.projects = message.projects;
           this.connectionId = message.connectionId;
+          this.protocolVersion = message.protocolVersion;
+          this.serverDeviceId = message.serverDeviceId;
           this.version = message.version;
           this.update = message.update;
           resolve();

@@ -18,7 +18,8 @@ export * from './tasks.ts';
 export * from './pictures.ts';
 export * from './hosts.ts';
 
-export const PROTOCOL_VERSION = 34;
+export const PROTOCOL_VERSION = 35;
+export const PREVIOUS_PROTOCOL_VERSION = 34;
 // The release each protocol version began with, from 0.2.4 on: a client newer than its service signs in with
 // the service's number to have it upgrade (see the README). A new number adds its line here.
 export const PROTOCOL_HISTORY: Readonly<Record<string, number>> = {
@@ -47,6 +48,7 @@ export const PROTOCOL_HISTORY: Readonly<Record<string, number>> = {
   '0.3.25': 32,
   '0.3.26': 33,
   '0.3.28': 34,
+  '0.3.29': 35,
 };
 export const MAX_FRAME_BYTES = 256 * 1024;
 // The longest chat or terminal message in characters; keeps every control frame within MAX_FRAME_BYTES.
@@ -667,10 +669,34 @@ export type ServiceUpdate = z.infer<typeof serviceUpdateSchema>;
 const request = { requestId: id };
 // The request ID a frame carries, also one that is no valid command: what it asked is answered as failed by it.
 export const requestIdOf = (value: unknown) => z.object(request).safeParse(value).data?.requestId;
+export const MAX_MCP_SERVERS = 32;
+export const mcpServerNameSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$/)
+  .refine((name) => !name.includes('__'), 'MCP server name cannot contain consecutive underscores');
+// Each registration identifies a local hub route. An empty list replaces the batch, or withdraws only the
+// connection's matching registration when an ID is supplied.
+export const sessionMcpSchema = z
+  .object({
+    type: z.literal('session.mcp'),
+    ...request,
+    sessionId: id,
+    registrationId: id.optional(),
+    servers: z
+      .array(mcpServerNameSchema)
+      .max(MAX_MCP_SERVERS)
+      .refine((names) => new Set(names).size === names.length, 'Duplicate MCP server names'),
+  })
+  .strict()
+  .refine(({ registrationId, servers }) => registrationId || servers.length === 0, {
+    path: ['registrationId'],
+    message: 'MCP registration ID is required',
+  });
 export const commandSchema = z.discriminatedUnion('type', [
   ...webCommandSchemas,
   ...pluginCommandSchemas,
   ...bgCommandSchemas,
+  sessionMcpSchema,
   z
     .object({
       type: z.literal('server.session.create'),
@@ -1098,12 +1124,7 @@ export type ForwardRequest = z.infer<typeof forwardRequestSchema>;
 
 // Local MCP servers on a computer, reached through the built-in `TUNNEL_TARGETS.mcp` stream rather than user port
 // forwards. Only wire-safe summaries leave the computer (no commands, URLs, headers, or env values).
-export const MAX_MCP_SERVERS = 32;
 export const MAX_MCP_ERROR_LENGTH = 300;
-export const mcpServerNameSchema = z
-  .string()
-  .regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$/)
-  .refine((name) => !name.includes('__'), 'MCP server name cannot contain consecutive underscores');
 // Server-computed Claude Code MCP server name (`<deviceKey>-<name>`, truncated to <= 60 chars with a
 // stable hash suffix on the server). Sent downward in `devices[].mcps`; never accepted on `mcp.offer`.
 export const ccMcpNameSchema = z
@@ -1181,7 +1202,7 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     type: z.literal('ready'),
-    protocolVersion: z.literal(PROTOCOL_VERSION),
+    protocolVersion: z.literal([PROTOCOL_VERSION, PREVIOUS_PROTOCOL_VERSION]),
     connectionId: id,
     adapter: z.enum(['simulation', 'claude-code']),
     model: z.string().optional(),

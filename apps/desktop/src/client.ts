@@ -1,6 +1,8 @@
 import {
   continues,
   isFragment,
+  PREVIOUS_PROTOCOL_VERSION,
+  PROTOCOL_HISTORY,
   PROTOCOL_VERSION,
   serverMessageSchema,
 } from '@cc-desk-tunnel/protocol';
@@ -387,7 +389,7 @@ export class ProxyClient {
     });
     this.open();
   }
-  private open() {
+  private open(protocolVersion = PROTOCOL_VERSION) {
     const credentials = this.credentials;
     if (!credentials) return;
     if (credentials.browser && credentials.validate) {
@@ -424,7 +426,7 @@ export class ProxyClient {
       return;
     }
     if (!credentials.bridge) {
-      this.attach(credentials);
+      this.attach(credentials, protocolVersion);
       return;
     }
     const turn = ++this.turn;
@@ -433,7 +435,7 @@ export class ProxyClient {
       (url) => {
         if (!current()) return;
         credentials.url = url;
-        this.attach(credentials);
+        this.attach(credentials, protocolVersion);
       },
       // The bridge could not even be set up on this computer: nothing a later attempt would change.
       (error) => {
@@ -447,7 +449,10 @@ export class ProxyClient {
       },
     );
   }
-  private attach(credentials: NonNullable<ProxyClient['credentials']>) {
+  private attach(
+    credentials: NonNullable<ProxyClient['credentials']>,
+    protocolVersion = PROTOCOL_VERSION,
+  ) {
     const socket = new WebSocket(credentials.url);
     this.socket = socket;
     const timeout = setTimeout(() => socket.close(), 50000);
@@ -459,7 +464,7 @@ export class ProxyClient {
       socket.send(
         JSON.stringify({
           type: 'auth',
-          protocolVersion: PROTOCOL_VERSION,
+          protocolVersion,
           token: credentials.token,
           deviceName: credentials.device!.name,
         }),
@@ -580,6 +585,19 @@ export class ProxyClient {
           );
         }
       } else if (message.type === 'connection.error') {
+        if (
+          !credentials.browser &&
+          credentials === this.credentials &&
+          protocolVersion === PROTOCOL_VERSION &&
+          message.code === 'version_mismatch' &&
+          message.service &&
+          PROTOCOL_HISTORY[message.service] === PREVIOUS_PROTOCOL_VERSION
+        ) {
+          this.socket = null;
+          socket.close();
+          this.open(PREVIOUS_PROTOCOL_VERSION);
+          return;
+        }
         this.update({
           error: message.phrase ? say(message.phrase, message.message) : message.message,
         });
