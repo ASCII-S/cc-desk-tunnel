@@ -104,6 +104,7 @@ ccdt login
 | `ccdt mcp` | 管理这台电脑的本机 MCP 服务（见[本机 MCP](#本机-mcp)） |
 | `ccdt -p "任务"` 等 | 供程序和其他 agent 派发任务、跟进、审批（见[供程序和其他 agent 使用](#供程序和其他-agent-使用)） |
 | `ccdt acp` | 作为 ACP agent 运行，供 Zed、JetBrains、acpx 等接入（见 [ACP](#acp)） |
+| `ccdt orca [标题]` | 在 Orca 的项目终端里新建指挥者会话（见 [Orca 编排](#orca-编排)） |
 | `ccdt usage [--here]` | 订阅额度的已用比例、重置时间与调用统计；`--here` 只统计这台电脑 |
 | `ccdt config` | 查看和修改设置，方向键选择（见[设置](#设置)） |
 | `ccdt config 名称 [值]` | 查看或修改一项，供脚本使用 |
@@ -113,6 +114,14 @@ ccdt login
 | `ccdt --help` · `ccdt --version` | 全部命令 · 版本 |
 
 “这个项目”指当前目录：与图形客户端里项目文件夹相同的路径。在一个目录里开会话会把它登记为项目，图形客户端里随即出现。进入 Claude Code 之前，`ccdt` 先显示一行项目和会话名，项目有名称时一并显示；不属于项目的普通会话显示它的文件夹。Claude Code 界面顶部显示的是服务端为这个项目建的工作目录（`/data/state/native/<编号>`），这是正常的：项目文件仍在你的电脑上，Claude 经执行通道在那里读写和执行。
+
+### Orca 编排
+
+在 macOS 或 Linux 上，从本机 Orca 项目终端运行 `ccdt orca`，等 Claude 回复已就绪后，告诉它目标和要委派给哪个 Agent，例如「让 Codex 只读检查这个项目的测试入口，完成后把结果汇总给我」。也可以把 `ccdt orca` 保存为 Orca 的 Quick Command。运行时保持这个终端打开，Orca 会把 worker 的提问、完成回报和异常通知送回同一个终端。
+
+CCDT 的 Claude 经本机执行通道调用 Orca CLI，Orca 负责启动和跟踪 worker。worker 可以选本机 Orca 已启用的 Agent，工作区和任务依赖按 Orca 的编排规则指定。
+
+如果 CCDT 退出但 Orca 终端仍开着，可以在同一个终端运行 `ccdt orca --session <会话 ID>` 接回指挥者会话。用 `ccdt sessions --json` 查看当前项目的会话 ID。
 
 ## 窗口与连接
 

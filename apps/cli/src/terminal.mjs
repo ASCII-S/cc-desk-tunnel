@@ -20,7 +20,9 @@ export async function relay(
   shown = {},
   input = process.stdin,
   output = process.stdout,
+  onOpen,
 ) {
+  const lifetime = new AbortController();
   let finish;
   const done = new Promise((resolve) => (finish = resolve));
   const listen = (message) => {
@@ -75,8 +77,11 @@ export async function relay(
       ...(shown.terminalId ? { terminalId: shown.terminalId } : {}),
       ...size(output),
     });
+    if (shown.terminalId)
+      onOpen?.({ service, sessionId, terminalId: shown.terminalId, signal: lifetime.signal });
     return await done;
   } finally {
+    lifetime.abort();
     service.off('message', listen);
     service.off('end', lost);
     output.off('resize', resize);
@@ -90,7 +95,14 @@ export async function relay(
 // While no terminal is shown, after the session was taken or ended from elsewhere: `line` says so, `keys` how to go
 // on. Resolves with what the user chose, `open` the session again (Enter), `pick` another (s) or `quit` (q, Esc,
 // Ctrl+C), or with `lost` when the connection is.
-export function standby(service, line, keys, input = process.stdin, output = process.stderr) {
+export function standby(
+  service,
+  line,
+  keys,
+  input = process.stdin,
+  output = process.stderr,
+  canPick = true,
+) {
   output.write(`\r\n${line}\r\n${keys}\r\n`);
   return new Promise((resolve) => {
     let chosen;
@@ -113,7 +125,7 @@ export function standby(service, line, keys, input = process.stdin, output = pro
       const how =
         pressed === '\r' || pressed === '\n'
           ? 'open'
-          : pressed.toLowerCase() === 's'
+          : canPick && pressed.toLowerCase() === 's'
             ? 'pick'
             : ['q', 'Q', '\x1b', '\x03'].includes(pressed)
               ? 'quit'

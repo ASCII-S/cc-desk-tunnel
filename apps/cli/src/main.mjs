@@ -21,6 +21,7 @@ import { mcpCommand } from './mcp.mjs';
 import { FIRST_UPGRADABLE, download, install } from './upgrade.mjs';
 import { EXIT } from './agent.mjs';
 import { serveAcp } from './acp.mjs';
+import { orcaCoordinator } from './orca.mjs';
 import { failureText, t, useLanguage, wordsOf } from './i18n.mjs';
 import {
   answer,
@@ -655,7 +656,7 @@ function usage(summary, device) {
 // ends it too, as it would a local CLI. Taken or ended from elsewhere, it is no longer shown and ccdt stays on
 // (`standby`): signed in, carrying this computer's commands where nothing else does, until the user opens the session
 // again, picks another or quits.
-async function show(config, values, service, session, fresh) {
+async function show(config, values, service, session, fresh, coordinate) {
   const shown = {};
   let closing = false;
   const close = async () => {
@@ -703,6 +704,14 @@ async function show(config, values, service, session, fresh) {
   look();
   const looking = setInterval(look, UPDATE_TICK_MS);
   looking.unref();
+  const onOpen =
+    coordinate &&
+    ((terminal) => {
+      void coordinate(terminal).catch((error) => {
+        if (!terminal.signal.aborted && !terminal.service.ended)
+          say(t('cli:orca.bridgeFailed', { reason: error.message }));
+      });
+    });
   try {
     return await showing();
   } finally {
@@ -732,8 +741,15 @@ async function show(config, values, service, session, fresh) {
         // Standing by, the window is ccdt's again, no longer named as Claude Code named it.
         if (away && process.stdout.isTTY) process.stdout.write('\x1b]0;ccdt\x07');
         result = away
-          ? await standby(service, away, dim(t('cli:standby.keys')))
-          : await relay(service, session.id, shown);
+          ? await standby(
+              service,
+              away,
+              dim(t(coordinate ? 'cli:orca.standby' : 'cli:standby.keys')),
+              process.stdin,
+              process.stderr,
+              !coordinate,
+            )
+          : await relay(service, session.id, shown, process.stdin, process.stdout, onOpen);
       } catch (error) {
         unwatch?.();
         // The terminal shown before the connection was lost ended meanwhile: the session is someone else's now.
@@ -1223,8 +1239,10 @@ export async function main(argv) {
       }
     }
     if (AGENT_COMMANDS[command]) return await agentCommand(config, values, command, rest);
-    if (command && !['new', 'open', 'sessions', 'usage'].includes(command))
+    if (command && !['new', 'open', 'sessions', 'usage', 'orca'].includes(command))
       return (say(`${t('cli:unknownCommand', { command })}\n\n${help()}`), 2);
+    const here = process.cwd();
+    const coordinate = command === 'orca' ? await orcaCoordinator(here) : undefined;
     // Listing sessions and usage runs no command on this computer.
     service = await signIn(
       config,
@@ -1232,7 +1250,6 @@ export async function main(argv) {
       !!values.json,
       ['sessions', 'usage'].includes(command) ? false : undefined,
     );
-    const here = process.cwd();
     const all = [...service.sessions.values()];
     const mine = all.filter((session) => sameDirectory(session.projectPath, here));
     if (command === 'sessions' && values.json) {
@@ -1286,21 +1303,23 @@ export async function main(argv) {
     }
     let session;
     let fresh = false;
-    if (command === 'open') {
-      const prefix = rest[0]?.toLowerCase();
-      const found = prefix ? all.filter((other) => other.id.startsWith(prefix)) : [];
+    if (command === 'open' || (coordinate && values.session)) {
+      const prefix = (coordinate ? values.session : rest[0])?.toLowerCase();
+      const found = prefix
+        ? (coordinate ? mine : all).filter((other) => other.id.startsWith(prefix))
+        : [];
       if (found.length !== 1) {
         await service.close();
         return (say(found.length ? t('cli:sessions.ambiguous') : t('cli:sessions.unknown')), 1);
       }
       session = found[0];
-    } else if (values.resume) {
+    } else if (values.resume && !coordinate) {
       session = await pickSession(service, values);
       if (!session) {
         await service.close();
         return session === null ? 1 : 0;
       }
-    } else if (command !== 'new' && mine.length) session = newest(mine)[0];
+    } else if (command !== 'new' && !coordinate && mine.length) session = newest(mine)[0];
     else {
       const response = await service.request({
         type: 'session.create',
@@ -1314,7 +1333,7 @@ export async function main(argv) {
       };
       fresh = true;
     }
-    return await show(config, values, service, session, fresh);
+    return await show(config, values, service, session, fresh, coordinate);
   } catch (error) {
     await service?.close().catch(() => {});
     say(failureText(error));

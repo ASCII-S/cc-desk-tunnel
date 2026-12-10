@@ -48,6 +48,7 @@ export const PROTOCOL_HISTORY: Readonly<Record<string, number>> = {
   '0.3.25': 32,
   '0.3.26': 33,
   '0.3.28': 34,
+  '0.3.2801': 34,
   '0.3.29': 35,
   '0.3.2802': 35,
 };
