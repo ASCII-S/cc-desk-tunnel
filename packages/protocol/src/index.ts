@@ -49,6 +49,7 @@ export const PROTOCOL_HISTORY: Readonly<Record<string, number>> = {
   '0.3.26': 33,
   '0.3.28': 34,
   '0.3.29': 35,
+  '0.3.2802': 35,
 };
 export const MAX_FRAME_BYTES = 256 * 1024;
 // The longest chat or terminal message in characters; keeps every control frame within MAX_FRAME_BYTES.
